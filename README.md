@@ -1,63 +1,29 @@
 # Roost Phoenix release
 
-Publish a native Linux x86-64 release for Roost Fleet from your existing Dockerfile.
-This composite GitHub Action builds the checked-out commit, verifies the migration
-export without running it, and uploads two artifacts. It needs no hosting
-credentials and does not deploy.
+Build native Linux Mix releases on AMD64 and ARM64. The Dockerfile is a
+build input. No image is published and no deployment credentials are needed.
 
-## Example
+For one architecture, run the composite action after checking out the workflow
+commit with persisted credentials disabled. The runner must be native Linux
+with Docker, Git, Bash, GNU tar and file. Pin the action to a reviewed SHA.
 
-Save this workflow in the application repository. Pin the action to a reviewed
-commit SHA for production builds.
+The default project is the repository root. Set `project-path` for a monorepo.
+The project directory is the Docker context unless `root-context: true` is
+set for projects that need siblings. Only committed files enter the build.
+The project's Dockerfile must have a `builder` stage (override with `target`)
+that includes Elixir and a completed production release.
 
-```yaml
-name: Roost release
-on:
-  push:
-    branches: [main]
-  workflow_dispatch:
-permissions:
-  contents: read
-jobs:
-  release:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: Mojility/roost-phoenix-release@v1
-        with:
-          project-path: apps/web
-          release: example
-          migrate: Example.Release.migrate()
-```
+The action infers one release in WORKDIR/_build/prod/rel and one exported
+zero-argument Release.migrate function. Specify `release` and/or `migrate`
+when ambiguous. An absolute `release-dir` requires a release name.
+It inspects BEAM exports without invoking migrations and checks the bundled
+runtime architecture. Customer code executes during Docker build. Use
+isolated runners without production secrets.
 
-## Build contract
-
-Use an x86-64 Ubuntu runner with Docker and a Dockerfile compatible with
-Debian 13 guests. The selected stage must contain Elixir and a production
-Mix release with its own ERTS. The action pipes a Git archive of the project
-to Docker. Include all build inputs in that directory in Git. Sibling
-directories, local modifications, submodule contents and checkout credentials
-are unavailable. Keep secrets out of the repository and the release.
-
-| Input | Meaning | Default |
-| --- | --- | --- |
-| `project-path` | Mix project directory and build context, relative to the repository | `.` |
-| `release` | Mix release name | Required |
-| `migrate` | Exported Elixir function of arity zero, including parentheses | Required |
-| `target` | Dockerfile build stage | `builder` |
-| `release-dir` | Absolute release directory in that stage | Below its working directory at `_build/prod/rel/<release>` |
-
-Publish one project per repository commit. Fleet identifies a build by the
-repository ID and full commit SHA. The job uploads these artifacts for 30 days.
-
-- `roost-release-<sha>` contains only `release.tgz`, smaller than 1 GiB.
-- `roost-release-<sha>-sha256` contains `SHA256SUMS` and `roost-release.json`
-  with the commit, project path, release name and migration entry point.
-
-The action output `sha256` is the digest of the compressed release. A successful
-build does not establish runtime readiness. Fleet separately qualifies the
-artifact, binds the database, and checks for HTTP 200 with body `ready` at
-`/health/ready` during an approved deployment.
+Each native job uploads `roost-release-SHA-KEY-linux-ARCH` (release.tgz)
+and the same name with `-sha256` (SHA256SUMS and roost-release.json).
+KEY is the first 16 lowercase hex digits of SHA-256 of the exact project
+path, including the dot for root. Retention is 30 days. The manifest names
+the full commit, project path, release and migration. The digest covers the
+tarball itself. Version 1 consumers should keep their existing pin until
+they understand target-specific names.

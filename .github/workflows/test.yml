@@ -4,7 +4,10 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -14,8 +17,6 @@ jobs:
         id: release
         with:
           project-path: test/app
-          release: sample
-          migrate: Sample.Release.migrate()
       - name: Check release identity, archive layout and digest
         env:
           EXPECTED: ${{ steps.release.outputs.sha256 }}

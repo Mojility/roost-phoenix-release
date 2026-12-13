@@ -1,16 +1,37 @@
-# Check exports without loading the application or running a migration.
-[root, migration] = System.argv()
+# Inspect exports only. Never load customer modules or invoke a migration.
+[dir, release, migration] = System.argv()
 
-{modules, [function]} =
-  migration |> String.trim_trailing("()") |> String.split(".") |> Enum.split(-1)
+roots =
+  if release == "",
+    do:
+      Path.wildcard(Path.join(dir, "*/releases/start_erl.data"))
+      |> Enum.map(&Path.dirname(Path.dirname(&1))),
+    else: [dir]
 
-module = "Elixir." <> Enum.join(modules, ".")
+[root] = roots
+name = if release == "", do: Path.basename(root), else: release
+if not Regex.match?(~r/\A[a-z][a-z0-9_]{0,63}\z/, name), do: raise("Invalid release")
+files = Path.wildcard(Path.join(root, "lib/*/ebin/Elixir.*.beam"))
 
-with [beam] <- Path.wildcard(Path.join(root, "lib/*/ebin/#{module}.beam")),
-     {:ok, {name, [exports: exports]}} <- :beam_lib.chunks(String.to_charlist(beam), [:exports]),
-     true <- Atom.to_string(name) == module,
-     true <- Enum.any?(exports, fn {f, arity} -> Atom.to_string(f) == function and arity == 0 end) do
-  IO.puts("Verified migration export #{migration}")
-else
-  _ -> raise "Missing migration export #{migration}"
+candidates =
+  if migration == "" do
+    Enum.filter(files, &String.ends_with?(&1, ".Release.beam"))
+  else
+    module = migration |> String.split(".") |> Enum.drop(-1) |> Enum.join(".")
+    Enum.filter(files, &(Path.basename(&1) == "Elixir." <> module <> ".beam"))
+  end
+
+calls =
+  for beam <- candidates,
+      {:ok, {module, [exports: exports]}} = :beam_lib.chunks(String.to_charlist(beam), [:exports]),
+      {function, 0} <- exports,
+      call =
+        String.trim_leading(Atom.to_string(module), "Elixir.") <>
+          "." <> Atom.to_string(function) <> "()",
+      (migration == "" and function == :migrate) or migration == call,
+      do: call
+
+case calls do
+  [call] -> IO.puts("#{name} #{call}")
+  _ -> raise "Missing migration export or ambiguous migration. Specify migrate."
 end
