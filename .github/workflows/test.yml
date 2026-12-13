@@ -1,0 +1,44 @@
+name: Release contract
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./
+        id: release
+        with:
+          project-path: test/app
+          release: sample
+          migrate: Sample.Release.migrate()
+      - name: Check release identity, archive layout and digest
+        env:
+          EXPECTED: ${{ steps.release.outputs.sha256 }}
+        run: |
+          cd "$RUNNER_TEMP"/roost.*
+          sha256sum -c SHA256SUMS
+          test "$(cut -d' ' -f1 SHA256SUMS)" = "$EXPECTED"
+          jq -e --arg sha "$GITHUB_SHA" '. == {commit:$sha, project_path:"test/app",release:"sample",migrate:"Sample.Release.migrate()"}' roost-release.json
+          tar xzf release.tgz
+          bin/sample eval 'IO.puts("release works")'
+      - name: Reject wrong migration, unsafe paths and a different commit
+        env:
+          PROJECT: test/app
+          RELEASE: sample
+          TARGET: builder
+          RELEASE_DIR: ''
+          MIGRATE: Sample.Release.missing()
+        run: |
+          reject() {
+            if bash build.sh >"$RUNNER_TEMP/error" 2>&1; then exit 1; fi
+            grep -F "$1" "$RUNNER_TEMP/error"
+          }
+          reject 'Missing migration export'
+          PROJECT=../app reject 'Invalid project path'
+          MIGRATE='Sample.Release.run(1)' reject 'Invalid migration function'
+          GITHUB_SHA=0000000000000000000000000000000000000000 reject 'Check out the workflow commit'

@@ -1,0 +1,52 @@
+name: Roost Phoenix release
+description: Publish a native Linux x86-64 Mix release and its commit-bound manifest for Roost Fleet.
+inputs:
+  project-path:
+    description: Repository-relative Mix project and Docker build context.
+    default: .
+  release:
+    description: Name of the Mix release.
+    required: true
+  migrate:
+    description: Exported zero-argument migration function, such as Example.Release.migrate().
+    required: true
+  target:
+    description: Dockerfile stage containing Elixir and the complete production release.
+    default: builder
+  release-dir:
+    description: Absolute directory of the release in the builder. Defaults to WORKDIR/_build/prod/rel/<release>.
+    default: ''
+outputs:
+  sha256:
+    description: SHA-256 of release.tgz.
+    value: ${{ steps.build.outputs.sha256 }}
+runs:
+  using: composite
+  steps:
+    - name: Build and validate the release
+      id: build
+      shell: bash
+      env:
+        PROJECT: ${{ inputs.project-path }}
+        RELEASE: ${{ inputs.release }}
+        MIGRATE: ${{ inputs.migrate }}
+        TARGET: ${{ inputs.target }}
+        RELEASE_DIR: ${{ inputs.release-dir }}
+      run: bash "$GITHUB_ACTION_PATH/build.sh"
+    - name: Publish the release
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: roost-release-${{ github.sha }}
+        path: ${{ steps.build.outputs.dir }}/release.tgz
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 30
+    - name: Publish the checksum and manifest
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: roost-release-${{ github.sha }}-sha256
+        path: |
+          ${{ steps.build.outputs.dir }}/SHA256SUMS
+          ${{ steps.build.outputs.dir }}/roost-release.json
+        if-no-files-found: error
+        retention-days: 30
