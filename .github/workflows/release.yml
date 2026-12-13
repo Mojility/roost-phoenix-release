@@ -1,0 +1,84 @@
+name: Native Phoenix releases
+on:
+  workflow_call:
+    inputs:
+      project-path:
+        type: string
+        default: .
+      root-context:
+        type: boolean
+        default: false
+      release:
+        type: string
+        default: ''
+      migrate:
+        type: string
+        default: ''
+      target:
+        type: string
+        default: builder
+      release-dir:
+        type: string
+        default: ''
+    outputs:
+      key:
+        description: Project artifact key
+        value: ${{ jobs.native.outputs.key }}
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    outputs:
+      key: ${{ steps.build.outputs.key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: Mojility/roost-phoenix-release@b93416adae5394b7b968d6533b7e70bbf50fa1a8
+        id: build
+        with:
+          project-path: ${{ inputs.project-path }}
+          root-context: ${{ inputs.root-context }}
+          release: ${{ inputs.release }}
+          migrate: ${{ inputs.migrate }}
+          target: ${{ inputs.target }}
+          release-dir: ${{ inputs.release-dir }}
+  index:
+    needs: native
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PREFIX: roost-release-${{ github.sha }}-${{ needs.native.outputs.key }}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          pattern: ${{ env.PREFIX }}-linux-*-sha256
+      - name: Bind both native builds to the same project and commit
+        env:
+          PROJECT: ${{ inputs.project-path }}
+          REPO: ${{ github.repository_id }}
+        run: |
+          set -euo pipefail
+          cmp "$PREFIX-linux-"{amd64,arm64}"-sha256/roost-release.json"
+          for arch in amd64 arm64; do
+            name="$PREFIX-linux-$arch"
+            grep -Ex '[a-f0-9]{64}  release\.tgz' "$name-sha256/SHA256SUMS"
+            jq -n --arg name "$name" --arg arch "$arch" --arg digest "$(cut -d' ' -f1 "$name-sha256/SHA256SUMS")" \
+              '{os:"linux",arch:$arch,artifact:$name,sha256:$digest}' > "$arch.json"
+          done
+          jq -e --arg project "$PROJECT" --arg sha "$GITHUB_SHA" --arg repo "$REPO" \
+            --slurpfile x amd64.json --slurpfile a arm64.json \
+            'select(.project_path==$project and .commit==$sha) + {version:2,repository_id:($repo|tonumber),targets:($x+$a)}' \
+            "$PREFIX-linux-amd64-sha256/roost-release.json" > index.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ env.PREFIX }}-index
+          path: index.json
+          retention-days: 30
+          if-no-files-found: error

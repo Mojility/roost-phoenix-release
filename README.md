@@ -27,3 +27,27 @@ path, including the dot for root. Retention is 30 days. The manifest names
 the full commit, project path, release and migration. The digest covers the
 tarball itself. Version 1 consumers should keep their existing pin until
 they understand target-specific names.
+
+## Parallel release workflow
+
+Call once per project after the caller's quality gate. Replace the placeholder
+with the reviewed workflow commit. For a conventional root project omit
+`with` entirely.
+
+```yaml
+jobs:
+  release:
+    needs: test
+    permissions:
+      contents: read
+    uses: Mojility/roost-phoenix-release/.github/workflows/release.yml@<commit>
+    with:
+      project-path: apps/web
+```
+
+Two native hosted runners build concurrently. A final job compares identity,
+then uploads `roost-release-SHA-KEY-index` containing index.json with version
+2, repository_id, commit, project_path, release, migrate and two targets.
+Each has os, arch, artifact and sha256. Require the successful run and both
+targets before promotion. The deploying provider verifies the chosen archive
+and runtime compatibility. The build does not grant deployment authority.

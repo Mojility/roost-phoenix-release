@@ -13,10 +13,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./
+      - name: Infer the project release and verify its migration
         id: release
-        with:
-          project-path: test/app
+        env:
+          PROJECT: test/app
+          RELEASE: ""
+          TARGET: builder
+          RELEASE_DIR: ""
+          MIGRATE: ""
+        run: bash build.sh
       - name: Check release identity, archive layout and digest
         env:
           EXPECTED: ${{ steps.release.outputs.sha256 }}
@@ -43,3 +48,9 @@ jobs:
           PROJECT=../app reject 'Invalid project path'
           MIGRATE='Sample.Release.run(1)' reject 'Invalid migration function'
           GITHUB_SHA=0000000000000000000000000000000000000000 reject 'Check out the workflow commit'
+  paired:
+    uses: ./.github/workflows/release.yml
+    with:
+      project-path: test/app
+      release: sample
+      migrate: Sample.Release.migrate()
