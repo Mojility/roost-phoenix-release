@@ -27,6 +27,7 @@ jobs:
           version-file: .tool-versions
           version-type: strict
       - run: mix deps.get --only prod
+      - run: mix compile
       - run: mix assets.deploy
       - run: mix release
       - uses: Mojility/roost-phoenix-release/pack@<commit>
