@@ -54,3 +54,40 @@ jobs:
       project-path: test/app
       release: sample
       migrate: Sample.Release.migrate()
+  pack:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          otp-version: "29.2"
+          elixir-version: "1.20.5"
+      - run: cd test/app && MIX_ENV=prod mix release
+      - uses: ./pack
+        id: pack
+        with:
+          project-path: test/app
+      - name: Check the description, and run the archive on Debian 13
+        env:
+          DIR: ${{ steps.pack.outputs.dir }}
+        run: |
+          cd "$DIR"
+          jq -e --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY_ID" '.version==3 and .commit==$sha and .repository_id==($repo|tonumber)
+            and .project_path=="test/app" and .release=="sample" and .migrate=="Sample.Release.migrate()"' roost-sample.json
+          echo "$(jq -r '.targets[0].sha256' roost-sample.json)  $(jq -r '.targets[0].file' roost-sample.json)" | sha256sum -c
+          docker run --rm -v "$PWD:/in:ro" debian:trixie-slim sh -ec 'apt-get -qq update; apt-get -qq install -y libssl3t64 libncurses6 libstdc++6 >/dev/null
+            mkdir /app; tar xzf /in/*.tar.gz -C /app; /app/bin/sample eval ":crypto.strong_rand_bytes(1); IO.puts(~s(release works))"'
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash test/publish_test.sh

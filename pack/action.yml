@@ -1,0 +1,32 @@
+name: Pack a release for Roost
+description: Check a finished Mix release, archive it and describe it for Roost. Builds nothing.
+inputs:
+  project-path:
+    description: Repository-relative directory of the Mix project.
+    default: .
+  release:
+    description: Name of the release, when _build/prod/rel holds more than one.
+    default: ''
+  migrate:
+    description: Exported zero-argument migration function, when more than one Release module has migrate/0.
+    default: ''
+  release-dir:
+    description: Directory of the finished release. Defaults to PROJECT/_build/prod/rel/RELEASE.
+    default: ''
+outputs:
+  dir:
+    description: Directory with the archive and its description.
+    value: ${{ steps.pack.outputs.dir }}
+runs:
+  using: composite
+  steps:
+    - id: pack
+      shell: bash
+      env:
+        PROJECT: ${{ inputs.project-path }}
+        RELEASE: ${{ inputs.release }}
+        MIGRATE: ${{ inputs.migrate }}
+        RELEASE_DIR: ${{ inputs.release-dir }}
+        ACTION: ${{ github.action_path }}
+      # Outside the project, so that no mix.exs or .formatter of it has a part in this.
+      run: elixir "$ACTION/pack.exs" "$PWD"

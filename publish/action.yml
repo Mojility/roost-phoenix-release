@@ -1,0 +1,19 @@
+name: Publish a GitHub Release for Roost
+description: Attach packed releases to the GitHub Release of this tag. Makes the release when there is none.
+inputs:
+  dir:
+    description: Directory that holds what pack made, for one or more architectures and applications.
+    required: true
+  token:
+    description: Token with contents write access.
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        DIR: ${{ inputs.dir }}
+        GH_TOKEN: ${{ inputs.token }}
+        GH_REPO: ${{ github.repository }}
+        ACTION: ${{ github.action_path }}
+      run: bash "$ACTION/publish.sh"

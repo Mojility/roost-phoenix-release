@@ -1,7 +1,70 @@
 # Roost Phoenix release
 
-Build native Linux Mix releases on AMD64 and ARM64. The Dockerfile is a
-build input. No image is published and no deployment credentials are needed.
+Give Roost a version of your application. Build and test it as you like, then use two
+small actions in your own workflow. They build nothing and need no Roost credentials.
+
+| Action | What it does |
+| --- | --- |
+| `pack` | Checks a finished `mix release`, archives it and writes a description of it |
+| `publish` | Attaches the archives and the description to the GitHub Release of the tag |
+
+```yaml
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-24.04-arm
+    env:
+      MIX_ENV: prod
+    steps:
+      - uses: actions/checkout@v7
+      - uses: erlef/setup-beam@v1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+      - run: mix deps.get --only prod
+      - run: mix assets.deploy
+      - run: mix release
+      - uses: Mojility/roost-phoenix-release/pack@<commit>
+        id: pack
+      - uses: Mojility/roost-phoenix-release/publish@<commit>
+        with:
+          dir: ${{ steps.pack.outputs.dir }}
+```
+
+Replace `<commit>` with a reviewed commit of this repository. Build on Debian 13 or
+Ubuntu 24.04: Roost runs releases on Debian 13. Use `ubuntu-24.04-arm` for a system on AWS
+and `ubuntu-24.04` for one on a Roost-operated server. `pack` needs Elixir 1.16 or later.
+
+`pack` finds the one release in `_build/prod/rel` and the one `Release` module with
+`migrate/0`. Set `project-path`, `release`, `migrate` or `release-dir` when that does not
+fit. It reads the files of the release and runs none of your code. It refuses a release
+without its own Erlang runtime, one for Alpine, and one that needs a newer C library.
+
+`publish` makes the release as a draft, adds the files and then publishes it, so it also
+works with immutable releases. A tag with a hyphen, such as `v1.2.0-rc.1`, becomes a
+pre-release. When you have made the release already, it only adds the files. For more than
+one architecture or application, pack each in its own job, pass the directories on with
+`actions/upload-artifact`, and publish them together.
+
+You can also make both files yourself: an archive of the release directory, and
+`roost.json` (or `roost-NAME.json` for each of several applications):
+
+```json
+{"version":3,"repository_id":123,"commit":"<40 hex digits>","project_path":".",
+ "release":"my_app","migrate":"MyApp.Release.migrate()",
+ "targets":[{"os":"linux","arch":"arm64","file":"my_app-linux-arm64.tar.gz","sha256":"<64 hex digits>"}]}
+```
+
+## Building with this repository
+
+The earlier way still works: the action at the root and the reusable workflow build native
+Linux releases on AMD64 and ARM64 from your Dockerfile and keep them as workflow
+artifacts. The Dockerfile is a build input. No image is published.
 
 For one architecture, run the composite action after checking out the workflow
 commit with persisted credentials disabled. The runner must be native Linux
